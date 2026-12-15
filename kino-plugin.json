@@ -1,14 +1,43 @@
 {
   "id": "stella-tv",
   "name": "Stella TV",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "apiVersion": 6,
   "entry": "plugin.js",
   "icon": "icon.png",
   "author": "YxhelZvl",
-  "hosts": ["find-pillow-tone-porcelain.trycloudflare.com"],
+  "hosts": [
+    "find-pillow-tone-porcelain.trycloudflare.com",
+    {
+      "host": "1.834549.xyz",
+      "insecureHttp": true
+    },
+    {
+      "host": "d.9ciuqvhzqy.com",
+      "insecureHttp": true
+    },
+    {
+      "host": "d1w62cmf8ind97.yb8xge8jmj.com",
+      "insecureHttp": true
+    },
+    {
+      "host": "e5h.yb8xge8jmj.com",
+      "insecureHttp": true
+    },
+    {
+      "host": "mp.eixojgnw-l.com",
+      "insecureHttp": true
+    }
+  ],
   "streamHosts": "any",
   "liveStreamHosts": "any",
-  "capabilities": ["home", "search", "browse", "episodes", "resolve", "channels"],
+  "capabilities": [
+    "home",
+    "search",
+    "browse",
+    "episodes",
+    "resolve",
+    "channels"
+  ],
   "description": "Stella TV: películas, series y TV en vivo."
 }

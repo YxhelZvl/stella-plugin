@@ -53,8 +53,14 @@ export async function browse(ref, cursor) {
   };
 }
 
+function bare(ref) {
+  const text = String(ref);
+  const cut = text.indexOf(":");
+  return cut >= 0 ? text.slice(cut + 1) : text;
+}
+
 export async function episodes(ref) {
-  const data = await api("/api/episodes?code=" + encodeURIComponent(ref));
+  const data = await api("/api/episodes?code=" + encodeURIComponent(bare(ref)));
   return {
     series: { title: data.title || "" },
     episodes: (data.episodes || []).map((ep, index) => ({
@@ -112,45 +118,20 @@ export async function resolve(ref) {
   const kind = cut >= 0 ? text.slice(0, cut) : "movie";
   const code = cut >= 0 ? text.slice(cut + 1) : text;
   const data = await api("/api/resolve?code=" + encodeURIComponent(code) + "&kind=" + encodeURIComponent(kind));
+  const url = data.playlist ? baseUrl() + data.playlist : data.url;
   return {
-    url: data.url,
+    url,
     mime: "application/vnd.apple.mpegurl",
     headers: data.headers || {},
     signing: "request",
-    signContext: JSON.stringify({ key: data.signKey || "", headers: data.headers || {} }),
+    signContext: JSON.stringify({ headers: data.headers || {} }),
   };
 }
 
-// Kino llama sign() antes de cada peticion (playlist, segmento, clave).
-// Reconstruye las cabeceras M-* con M-Tp fresco y las firmas M-Gn/M-Gn2.
-export async function sign({ url, context }) {
+// Kino llama sign() antes de cada peticion (playlist y segmentos). El servidor
+// ya entrega los segmentos con su query firmada; solo hay que repetir las
+// cabeceras del reproductor (User-Agent) en cada peticion.
+export async function sign({ context }) {
   const ctx = JSON.parse(context || "{}");
-  const parsed = new URL(url);
-  const map = {};
-  const headers = ctx.headers || {};
-  for (const name of SIGNED) {
-    const value = headers[name];
-    if (value) map[name] = String(value).replace(/ /g, "");
-  }
-  map.path = parsed.pathname;
-  map["M-Tp"] = String(Date.now());
-  const ip = parsed.searchParams.get("ip");
-  const sec = parsed.searchParams.get("sec");
-  if (ip) map.ip = ip;
-  if (sec) map.sec = sec;
-  const canonical = Object.keys(map)
-    .sort()
-    .map((key) => key + "=" + map[key])
-    .join("&")
-    .replace(/ /g, "");
-  const key = String(ctx.key || DEFAULT_KEY).toLowerCase().replace(/ /g, "");
-  const gn = await kino.crypto.hash("sha256", SIG256 + key + canonical);
-  const gn2 = await kino.crypto.hash("sha256", K2 + canonical);
-  return {
-    headers: {
-      "M-Tp": map["M-Tp"],
-      "M-Gn": String(gn).toUpperCase(),
-      "M-Gn2": String(gn2).toUpperCase(),
-    },
-  };
+  return { headers: ctx.headers || {} };
 }
