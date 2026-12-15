@@ -225,7 +225,7 @@ function mainScreen(state) {
     {
       type: "PageView",
       key: "genres",
-      viewportFraction: 0.85,
+      viewportFraction: 0.96,
       height: 96,
       children: genreCards(state.genres || []),
     },

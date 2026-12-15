@@ -1,8 +1,8 @@
 {
   "id": "stella-tv",
-  "name": "Stella TV",
-  "version": "0.2.1",
-  "apiVersion": 19,
+  "name": "Stella TV-Pruebas",
+  "version": "0.1.4",
+  "apiVersion": 6,
   "entry": "plugin.js",
   "icon": "icon.png",
   "author": "YxhelZvl",
@@ -33,21 +33,12 @@
   "streamHosts": "any",
   "liveStreamHosts": "any",
   "capabilities": [
-    "browse",
-    "channels",
-    "episodes",
     "home",
+    "search",
+    "browse",
+    "episodes",
     "resolve",
-    "screen",
-    "search"
+    "channels"
   ],
-  "description": "Stella TV: películas, series y TV en vivo.",
-  "screen": {
-    "label": "Stella TV",
-    "icon": "movie",
-    "menuOpens": "screen",
-    "opensFrom": [
-      "menu"
-    ]
-  }
+  "description": "Stella TV: películas, series y TV en vivo."
 }
