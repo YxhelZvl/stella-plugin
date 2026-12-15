@@ -122,13 +122,15 @@ export async function resolve(ref) {
   const code = cut >= 0 ? text.slice(cut + 1) : text;
   const data = await api("/api/resolve?code=" + encodeURIComponent(code) + "&kind=" + encodeURIComponent(kind));
   const url = data.playlist ? baseUrl() + data.playlist : data.url;
-  return {
+  const stream = {
     url,
     mime: "application/vnd.apple.mpegurl",
     headers: data.headers || {},
     signing: "request",
     signContext: JSON.stringify({ headers: data.headers || {} }),
   };
+  if (data.subtitles && data.subtitles.length) stream.subtitles = data.subtitles;
+  return stream;
 }
 
 // Kino llama sign() antes de cada peticion (playlist y segmentos). El servidor
