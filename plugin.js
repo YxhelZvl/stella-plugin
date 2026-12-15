@@ -41,8 +41,11 @@ export async function home() {
   }));
 }
 
-export async function search(query) {
-  const data = await api("/api/search?q=" + encodeURIComponent(query));
+export async function search(input) {
+  // Kino llama search({ q, type, ... }); en pruebas tambien aceptamos un string.
+  const q = typeof input === "string" ? input : (input && input.q) || "";
+  if (!q) return [];
+  const data = await api("/api/search?q=" + encodeURIComponent(q));
   return (data.items || []).map(toItem);
 }
 
