@@ -1,13 +1,13 @@
 {
   "id": "stella-tv",
   "name": "Stella TV",
-  "version": "0.1.4",
-  "apiVersion": 6,
+  "version": "0.2.0",
+  "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
   "author": "YxhelZvl",
   "hosts": [
-    "find-pillow-tone-porcelain.trycloudflare.com",
+    "homeless-wondering-pursuant-spread.trycloudflare.com",
     {
       "host": "1.834549.xyz",
       "insecureHttp": true
@@ -33,12 +33,21 @@
   "streamHosts": "any",
   "liveStreamHosts": "any",
   "capabilities": [
-    "home",
-    "search",
     "browse",
+    "channels",
     "episodes",
+    "home",
     "resolve",
-    "channels"
+    "screen",
+    "search"
   ],
-  "description": "Stella TV: películas, series y TV en vivo."
+  "description": "Stella TV: películas, series y TV en vivo.",
+  "screen": {
+    "label": "Stella TV",
+    "icon": "movie",
+    "menuOpens": "screen",
+    "opensFrom": [
+      "menu"
+    ]
+  }
 }

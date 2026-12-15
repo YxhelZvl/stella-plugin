@@ -1,7 +1,7 @@
 // Stella TV para Kino.
 // Habla con el servidor.
 
-const URL_BASE = "https://find-pillow-tone-porcelain.trycloudflare.com";
+const URL_BASE = "https://homeless-wondering-pursuant-spread.trycloudflare.com";
 
 const SIG256 = "V90DiObnIXU3kjlx8ZY6xFzazmxCv1qInEOTLCDWKRF2JhO0m6v9bIi3mHg5Fe5BppLIv37B80faAcjwE95n3CnhJnjEIUivNttn85cgTMlFzy853jdeB5EozURbwWT6yKtJlCvPclUP9IRDimOerOiI10OfdDAF3siAsmQ6FPjviLLQjTAR6Zqi49hn4LK4iKQnpuEb4WkSSAvu9RZcTwpCE2vohcyv3qlZJeAPEfey8YmN2c7VOncmZMm7Bn6o";
 const K2 = "JCqVdUaNtV85XQhdZAcn2qJSchdOLEsqZ4Iizw81XVVlDJyl76rbqeCJKiJ3BBxmeVDwV95p7DASlSO3RCs9zzd5hRhCzx70TpD";
@@ -142,4 +142,268 @@ export async function resolve(ref) {
 export async function sign({ context }) {
   const ctx = JSON.parse(context || "{}");
   return { headers: ctx.headers || {} };
+}
+
+// ---------------------------------------------------------------------------
+// Pantalla propia (apiVersion 14)
+// ---------------------------------------------------------------------------
+
+function txt(value, style) {
+  const node = { type: "Text", text: String(value) };
+  if (style) node.style = style;
+  return node;
+}
+
+function compactBar(title, opts) {
+  const options = opts || {};
+  return {
+    type: "AppBar",
+    mergeWithKinoBar: true,
+    dense: true,
+    title: title,
+    leading: options.close
+      ? { type: "IconButton", icon: "close", labelText: "Cerrar", labelTextEn: "Close", onPressed: { close: true } }
+      : { type: "IconButton", icon: "arrow_back", labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "back" } },
+  };
+}
+
+function trimItem(x) {
+  const out = { id: String(x.id || x.ref || ""), title: x.title || "", kind: x.kind === "series" ? "series" : "movie" };
+  if (x.ref) out.ref = String(x.ref);
+  if (x.poster) out.poster = String(x.poster);
+  if (x.overview) out.overview = String(x.overview).slice(0, 300);
+  if (x.source) out.source = String(x.source);
+  return out;
+}
+
+function trimRows(rows) {
+  return rows.slice(0, 6).map((row) => ({
+    id: String(row.id),
+    title: row.title || "",
+    items: (row.items || []).slice(0, 15).map(trimItem),
+  }));
+}
+
+function heroCard(label, icon, arg) {
+  return {
+    type: "Card",
+    flush: true,
+    onTap: { event: "category", arg: arg },
+    children: [
+      {
+        type: "Column",
+        padding: 16,
+        gap: 8,
+        crossAxisAlignment: "start",
+        children: [{ type: "Icon", name: icon }, txt(label, "h5")],
+      },
+    ],
+  };
+}
+
+function mainScreen(state) {
+  const rows = state.rows || [];
+  const children = [
+    {
+      type: "TextField",
+      key: "q",
+      kind: "search",
+      labelText: "Buscar en Stella",
+      labelTextEn: "Search Stella",
+      onSubmitted: "search",
+    },
+    {
+      type: "PageView",
+      key: "hero",
+      viewportFraction: 0.85,
+      height: 96,
+      children: [
+        heroCard("En vivo", "play", "live"),
+        heroCard("Películas", "movie", "movie"),
+        heroCard("Series", "star", "series"),
+      ],
+    },
+    txt("Categorías", "h5"),
+  ];
+  if (state.error) {
+    children.push({
+      type: "errorState",
+      title: "No se pudo cargar",
+      description: String(state.error),
+      retry: { event: "reload" },
+    });
+  }
+  for (const row of rows) {
+    children.push({ type: "titleRail", title: row.title, items: row.items });
+  }
+  if (!rows.length && !state.error) {
+    children.push({ type: "Skeleton", variant: "card", lines: 3 });
+  }
+  return {
+    type: "Scaffold",
+    appBar: compactBar("Stella TV", { close: true }),
+    body: { type: "ListView", items: children },
+  };
+}
+
+function listScreen(state) {
+  const items = state.items || [];
+  const children = items.map((x, index) => {
+    const tile = {
+      type: "ListTile",
+      key: String(x.id || index),
+      title: x.title || "",
+      onTap: { event: "pick", arg: JSON.stringify(x) },
+    };
+    if (x.subtitle) tile.subtitle = x.subtitle;
+    if (x.poster) tile.leading = { type: "Image", url: x.poster, aspect: "2:3", width: 40 };
+    return tile;
+  });
+  if (!items.length) children.push({ type: "emptyState", title: "Sin resultados" });
+  return {
+    type: "Scaffold",
+    appBar: compactBar(state.title || "Stella TV"),
+    body: { type: "ListView", items: children },
+  };
+}
+
+function detailScreen(state) {
+  const d = state.detail || {};
+  const children = [];
+  if (d.poster) children.push({ type: "Image", url: d.poster, aspect: "2:3", fit: "contain" });
+  children.push(txt(d.title || "", "h4"));
+  if (d.overview) children.push(txt(d.overview, "p"));
+  children.push({
+    type: "ElevatedButton",
+    labelText: "Reproducir",
+    labelTextEn: "Play",
+    onPressed: { go: { play: { ref: d.ref, kind: d.kind || "movie", id: d.id, title: d.title } } },
+  });
+  if (d.kind === "series" && d.ref) {
+    children.push({
+      type: "ElevatedButton",
+      labelText: "Episodios",
+      labelTextEn: "Episodes",
+      onPressed: { event: "episodes", arg: d.ref },
+    });
+  }
+  return {
+    type: "Scaffold",
+    appBar: compactBar(d.title || "Detalle"),
+    body: { type: "SingleChildScrollView", children },
+  };
+}
+
+export async function screen({ state, route }) {
+  const s = state || {};
+  const name = (route && route.name) || "main";
+  if (name === "list") return listScreen(s);
+  if (name === "detail") return detailScreen(s);
+  return mainScreen(s);
+}
+
+export async function screenEvent(ev) {
+  const name = ev.name;
+  const value = ev.value;
+  const arg = ev.arg;
+
+  if (name === "open" || name === "reload") {
+    try {
+      const rows = await api("/api/home");
+      return { state: { rows: trimRows(rows), error: null } };
+    } catch (e) {
+      return { state: { error: String((e && e.message) || e) } };
+    }
+  }
+
+  if (name === "back") return { route: { pop: true } };
+
+  if (name === "search") {
+    const q = String(value || "").trim();
+    if (!q) return null;
+    try {
+      const data = await api("/api/search?q=" + encodeURIComponent(q));
+      const items = (data.items || []).map((x) => trimItem(Object.assign({ source: "vod" }, x)));
+      const channels = await api("/api/live/channels?size=1000");
+      for (const ch of channels.items || []) {
+        if (String(ch.title).toLowerCase().includes(q.toLowerCase())) {
+          items.push({ id: String(ch.id), ref: "live:" + ch.ref, title: ch.title, kind: "movie", source: "live" });
+        }
+      }
+      return { state: { items: items.slice(0, 60), title: "Buscar: " + q }, route: { push: "list" } };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "category") {
+    try {
+      if (arg === "live") {
+        const cats = await api("/api/live/categories");
+        return {
+          state: { items: cats.map((c) => ({ id: String(c.id), title: c.title, source: "live-cat" })), title: "TV en vivo" },
+          route: { push: "list" },
+        };
+      }
+      const cells = await api("/api/home?section=" + (arg === "movie" ? "movie" : "series"));
+      return {
+        state: {
+          items: cells.map((c) => ({ id: String(c.id), title: c.title, source: "cell" })),
+          title: arg === "movie" ? "Películas" : "Series",
+        },
+        route: { push: "list" },
+      };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "pick") {
+    let picked;
+    try {
+      picked = JSON.parse(arg);
+    } catch (e) {
+      return null;
+    }
+    try {
+      if (picked.source === "live-cat") {
+        const page = await api("/api/live/channels?category=" + encodeURIComponent(picked.id) + "&size=500");
+        return {
+          state: {
+            items: (page.items || []).map((ch) => ({ id: String(ch.id), ref: "live:" + ch.ref, title: ch.title, kind: "movie", source: "live" })),
+            title: picked.title,
+          },
+          route: { push: "list" },
+        };
+      }
+      if (picked.source === "cell") {
+        const page = await api("/api/browse?cell=" + encodeURIComponent(picked.id));
+        return {
+          state: { items: (page.items || []).map((x) => trimItem(Object.assign({ source: "vod" }, x))), title: picked.title },
+          route: { push: "list" },
+        };
+      }
+      return { state: { detail: picked }, route: { push: "detail" } };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "episodes") {
+    try {
+      const data = await api("/api/episodes?code=" + encodeURIComponent(arg));
+      const items = (data.episodes || []).map((ep) => ({
+        id: String(ep.ref),
+        ref: "episode:" + ep.ref,
+        title: "T" + ep.season + " E" + ep.number + " · " + ep.title,
+        kind: "movie",
+        source: "vod",
+      }));
+      return { state: { items, title: "Episodios" }, route: { push: "list" } };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  return null;
 }
