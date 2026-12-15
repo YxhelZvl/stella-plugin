@@ -1,7 +1,7 @@
 {
   "id": "stella-tv",
   "name": "Stella TV",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",

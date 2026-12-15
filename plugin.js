@@ -184,11 +184,13 @@ function trimRows(rows) {
   }));
 }
 
-function heroCard(label, icon, arg) {
+function genreCard(label, icon, action, arg) {
+  const tap = { event: action };
+  if (arg !== undefined) tap.arg = arg;
   return {
     type: "Card",
     flush: true,
-    onTap: { event: "category", arg: arg },
+    onTap: tap,
     children: [
       {
         type: "Column",
@@ -199,6 +201,13 @@ function heroCard(label, icon, arg) {
       },
     ],
   };
+}
+
+function genreCards(genres) {
+  const shown = genres.length <= 24 ? genres.slice() : genres.slice(0, 23);
+  const cards = shown.map((genre) => genreCard(genre, "movie", "genre", genre));
+  if (genres.length > 24) cards.push(genreCard("Ver todas", "search", "genres"));
+  return cards;
 }
 
 function mainScreen(state) {
@@ -212,18 +221,14 @@ function mainScreen(state) {
       labelTextEn: "Search Stella",
       onSubmitted: "search",
     },
+    txt("Categorías", "h5"),
     {
       type: "PageView",
-      key: "hero",
+      key: "genres",
       viewportFraction: 0.85,
       height: 96,
-      children: [
-        heroCard("En vivo", "play", "live"),
-        heroCard("Películas", "movie", "movie"),
-        heroCard("Series", "star", "series"),
-      ],
+      children: genreCards(state.genres || []),
     },
-    txt("Categorías", "h5"),
   ];
   if (state.error) {
     children.push({
@@ -302,6 +307,12 @@ export async function screen({ state, route }) {
   return mainScreen(s);
 }
 
+function openGenre(name) {
+  if (!name) return null;
+  // Kino abre su lista "Ver más" y pagina llamando a browse("genre:<nombre>", cursor).
+  return { go: { browse: { ref: "genre:" + name, title: name } } };
+}
+
 export async function screenEvent(ev) {
   const name = ev.name;
   const value = ev.value;
@@ -309,8 +320,10 @@ export async function screenEvent(ev) {
 
   if (name === "open" || name === "reload") {
     try {
-      const rows = await api("/api/home");
-      return { state: { rows: trimRows(rows), error: null } };
+      const [rows, cats] = await Promise.all([api("/api/home"), api("/api/categories")]);
+      return {
+        state: { rows: trimRows(rows), genres: (cats.genres || []).slice(0, 60), error: null },
+      };
     } catch (e) {
       return { state: { error: String((e && e.message) || e) } };
     }
@@ -336,26 +349,17 @@ export async function screenEvent(ev) {
     }
   }
 
-  if (name === "category") {
-    try {
-      if (arg === "live") {
-        const cats = await api("/api/live/categories");
-        return {
-          state: { items: cats.map((c) => ({ id: String(c.id), title: c.title, source: "live-cat" })), title: "TV en vivo" },
-          route: { push: "list" },
-        };
-      }
-      const cells = await api("/api/home?section=" + (arg === "movie" ? "movie" : "series"));
-      return {
-        state: {
-          items: cells.map((c) => ({ id: String(c.id), title: c.title, source: "cell" })),
-          title: arg === "movie" ? "Películas" : "Series",
-        },
-        route: { push: "list" },
-      };
-    } catch (e) {
-      return { toast: String((e && e.message) || e) };
-    }
+  if (name === "genre") {
+    return openGenre(String(arg || ""));
+  }
+
+  if (name === "genres") {
+    const genres = ((ev.state || {}).genres) || [];
+    if (!genres.length) return null;
+    return {
+      state: { items: genres.map((g) => ({ id: g, title: g, source: "genre" })), title: "Categorías" },
+      route: { push: "list" },
+    };
   }
 
   if (name === "pick") {
@@ -365,6 +369,7 @@ export async function screenEvent(ev) {
     } catch (e) {
       return null;
     }
+    if (picked.source === "genre") return openGenre(picked.title);
     try {
       if (picked.source === "live-cat") {
         const page = await api("/api/live/channels?category=" + encodeURIComponent(picked.id) + "&size=500");
