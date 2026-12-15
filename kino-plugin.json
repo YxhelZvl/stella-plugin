@@ -1,0 +1,14 @@
+{
+  "id": "stella-tv",
+  "name": "Stella TV",
+  "version": "0.1.0",
+  "apiVersion": 6,
+  "entry": "plugin.js",
+  "icon": "icon.png",
+  "author": "YxhelZvl",
+  "hosts": ["find-pillow-tone-porcelain.trycloudflare.com"],
+  "streamHosts": "any",
+  "liveStreamHosts": "any",
+  "capabilities": ["home", "search", "browse", "episodes", "resolve", "channels"],
+  "description": "Stella TV: películas, series y TV en vivo."
+}
