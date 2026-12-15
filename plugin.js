@@ -26,6 +26,9 @@ function toItem(x) {
   const item = { id: String(x.id), title: x.title || "", kind: x.kind || "movie" };
   if (x.ref) item.ref = String(x.ref);
   if (x.overview) item.overview = String(x.overview).slice(0, 500);
+  for (const key of ["poster", "backdrop", "still"]) {
+    if (x[key]) item[key] = String(x[key]);
+  }
   return item;
 }
 
