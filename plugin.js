@@ -366,79 +366,8 @@ function resultsView(state) {
   );
 }
 
-function detailView(state) {
-  const d = state.detail || {};
-  const art = d.backdrop || d.poster;
-  const kids = [];
-  if (art) {
-    kids.push({
-      type: "Image",
-      url: art,
-      aspect: d.backdrop ? "16:9" : "2:3",
-      alt: d.title || "",
-      fallback: { type: "Skeleton", shape: "card", width: 160 },
-    });
-  }
-  kids.push(txt(d.title || "", "h3", { maxLines: 3 }));
-  const meta = [];
-  if (d.kind === "series") meta.push("Serie");
-  else meta.push("Película");
-  if (meta.length) kids.push(txt(meta.join(" · "), "caption", { color: "muted" }));
-  if (d.overview) kids.push(txt(d.overview, "p", { canRequestFocus: true }));
-  const buttons = [];
-  if (d.kind === "series" && d.ref) {
-    buttons.push({
-      type: "ElevatedButton",
-      key: "episodes",
-      labelText: "Episodios",
-      icon: "play",
-      onPressed: { event: "episodes", arg: d.ref },
-    });
-  } else if (d.ref) {
-    buttons.push({
-      type: "ElevatedButton",
-      key: "play",
-      labelText: "Reproducir",
-      icon: "play",
-      onPressed: { go: { play: { ref: d.ref, kind: "movie", id: d.id, title: String(d.title || "").slice(0, 200) } } },
-    });
-  }
-  if (buttons.length) kids.push({ type: "Row", gap: 8, wrap: true, children: buttons });
-  return scaffold(
-    bar({
-      title: String(d.title || "Detalle").slice(0, 60),
-      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backDetail" }),
-    }),
-    { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children: kids }] },
-    { event: "backDetail" },
-  );
-}
-
-function episodesView(state) {
-  const items = safeItems(state.episodes);
-  return scaffold(
-    bar({
-      title: String(state.episodeTitle || "Episodios").slice(0, 60),
-      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backDetail" }),
-    }),
-    {
-      type: "ListView",
-      key: "episodesGrid",
-      columns: { compact: 2, medium: 3, expanded: 4 },
-      gap: 12,
-      padding: 12,
-      items: items.map((it, i) => card(it, "e-" + i)),
-      empty: emptyBlock("Sin episodios", "Esta serie no devolvió episodios.", "play"),
-    },
-    { event: "backDetail" },
-  );
-}
-
-export async function screen({ state, route }) {
+export async function screen({ state }) {
   const s = state || {};
-  const name = (route && route.name) || "main";
-  if (name === "detail") return detailView(s);
-  if (name === "episodes") return episodesView(s);
   if (s.view === "results") return resultsView(s);
   return mainView(s);
 }
@@ -548,32 +477,9 @@ export async function screenEvent(ev) {
     } catch (e) {
       return null;
     }
-    return { state: { detail: trimItem(item) }, route: { push: "detail" } };
+    const kind = item.kind === "series" ? "series" : "movie";
+    return { go: { title: { ref: item.ref, kind, id: item.id, title: String(item.title || "").slice(0, 200) } } };
   }
-
-  if (name === "episodes") {
-    const code = String(arg || "").split(":").pop();
-    try {
-      const data = await api("/api/episodes?code=" + encodeURIComponent(code));
-      const episodes = (data.episodes || []).map((ep) => {
-        const code = String(ep.ref || "").split(":").pop();
-        return {
-          id: code,
-          ref: "episode:" + code,
-          title: "T" + ep.season + " E" + ep.number + " · " + ep.title,
-          kind: "movie",
-        };
-      });
-      return {
-        state: { episodes, episodeTitle: "Episodios · " + (data.title || "") },
-        route: { push: "episodes" },
-      };
-    } catch (e) {
-      return { toast: String((e && e.message) || e) };
-    }
-  }
-
-  if (name === "backDetail") return { route: { pop: true } };
 
   return null;
 }
