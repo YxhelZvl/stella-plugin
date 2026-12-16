@@ -292,37 +292,23 @@ function searchField() {
   };
 }
 
-function genreCarousel(genres) {
+function genreRail(genres) {
   const list = (genres || []).slice(0, 60);
-  const shown = list.length <= 24 ? list : list.slice(0, 23);
-  const children = shown.map((genre, index) => ({
+  const cards = list.map((genre, index) => ({
     type: "Card",
     flush: true,
     key: "g-" + index,
+    width: 160,
     onTap: { ui: [{ show: "loading" }, { hide: "list" }], event: "genre", arg: genre },
     children: [{
       type: "Column", padding: 12, gap: 4, crossAxisAlignment: "start",
-      children: [{ type: "Icon", name: "movie" }, txt(genre, "h5")],
+      children: [{ type: "Icon", name: "movie" }, txt(genre, "h5", { maxLines: 2 })],
     }],
   }));
-  if (list.length > 24) {
-    children.push({
-      type: "Card",
-      flush: true,
-      key: "g-all",
-      onTap: { event: "allGenres" },
-      children: [{
-        type: "Column", padding: 12, gap: 4, crossAxisAlignment: "start",
-        children: [{ type: "Icon", name: "search" }, txt("Ver todas", "h5")],
-      }],
-    });
-  }
   return {
-    type: "PageView",
-    key: "genres",
-    viewportFraction: 0.96,
-    height: 96,
-    children,
+    type: "SingleChildScrollView",
+    direction: "horizontal",
+    children: [{ type: "Row", gap: 8, children: cards }],
   };
 }
 
@@ -351,7 +337,7 @@ function mainView(state) {
         children: [
           searchField(),
           txt("Categorías", "h5"),
-          genreCarousel(genres),
+          genreRail(genres),
           loadingBlock("loading"),
           { type: "Column", key: "list", gap: 16, children: list },
         ],
@@ -506,7 +492,7 @@ export async function screenEvent(ev) {
     }
   }
 
-  if (name === "backHome") return { state: { view: "main" } };
+  if (name === "backHome") return { state: { view: "main" }, ui: [{ show: "list" }, { hide: "loading" }] };
 
   if (name === "search" || name === "genre" || name === "openList") {
     let kind = "search";
@@ -568,20 +554,6 @@ export async function screenEvent(ev) {
     } catch (e) {
       return { state: { loadingMore: false }, toast: String((e && e.message) || e) };
     }
-  }
-
-  if (name === "allGenres") {
-    const genres = Array.isArray(state.genres) ? state.genres : [];
-    return {
-      state: {
-        view: "results",
-        items: genres.map((g) => ({ id: g, ref: g, title: g, kind: "movie" })),
-        q: "Categorías",
-        listKind: "genre",
-        page: 1,
-        next: false,
-      },
-    };
   }
 
   if (name === "openTitle") {
