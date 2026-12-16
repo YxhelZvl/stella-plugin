@@ -1,13 +1,13 @@
 {
   "id": "stella-tv",
   "name": "Stella TV-Pruebas",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
   "author": "YxhelZvl",
   "hosts": [
-    "homeless-wondering-pursuant-spread.trycloudflare.com",
+    "anyway-eng-immediate-pete.trycloudflare.com",
     {
       "host": "1.834549.xyz",
       "insecureHttp": true

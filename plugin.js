@@ -1,7 +1,7 @@
 // Stella TV para Kino.
 // Habla con el servidor.
 
-const URL_BASE = "https://homeless-wondering-pursuant-spread.trycloudflare.com";
+const URL_BASE = "https://anyway-eng-immediate-pete.trycloudflare.com";
 
 const SIG256 = "V90DiObnIXU3kjlx8ZY6xFzazmxCv1qInEOTLCDWKRF2JhO0m6v9bIi3mHg5Fe5BppLIv37B80faAcjwE95n3CnhJnjEIUivNttn85cgTMlFzy853jdeB5EozURbwWT6yKtJlCvPclUP9IRDimOerOiI10OfdDAF3siAsmQ6FPjviLLQjTAR6Zqi49hn4LK4iKQnpuEb4WkSSAvu9RZcTwpCE2vohcyv3qlZJeAPEfey8YmN2c7VOncmZMm7Bn6o";
 const K2 = "JCqVdUaNtV85XQhdZAcn2qJSchdOLEsqZ4Iizw81XVVlDJyl76rbqeCJKiJ3BBxmeVDwV95p7DASlSO3RCs9zzd5hRhCzx70TpD";
@@ -231,6 +231,51 @@ function card(item, key) {
   };
 }
 
+function topCard(item, index) {
+  const it = trimItem(item);
+  const children = [];
+  if (it.poster) {
+    children.push({ type: "Image", url: it.poster, aspect: "2:3", fit: "cover", width: 120 });
+  } else {
+    children.push({ type: "Skeleton", shape: "card", width: 120, height: 160 });
+  }
+  children.push({
+    type: "Text",
+    text: String(index + 1),
+    style: "h1",
+    color: "primary",
+    positioned: { left: 4, bottom: 4 },
+  });
+  return {
+    type: "Stack",
+    key: "top-" + index,
+    onTap: { event: "openTitle", arg: JSON.stringify(it) },
+    children,
+  };
+}
+
+function topRow(rows) {
+  const preferred = rows.find((row) => /m[aá]s vist|popular|estreno|novedad/i.test(row.title || ""));
+  const items = preferred ? preferred.items : rows.flatMap((row) => row.items || []);
+  return (items || []).slice(0, 10);
+}
+
+function buildTop10(movieRows, seriesRows) {
+  const movies = topRow(movieRows);
+  const series = topRow(seriesRows);
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; out.length < 10 && (i < movies.length || i < series.length); i += 1) {
+    for (const entry of [movies[i], series[i]]) {
+      if (entry && !seen.has(entry.ref)) {
+        seen.add(entry.ref);
+        out.push(trimItem(entry));
+      }
+    }
+  }
+  return out;
+}
+
 function rail(row, index) {
   const items = safeItems(row.items).slice(0, 16);
   if (!items.length) return null;
@@ -324,6 +369,16 @@ function mainView(state) {
         gap: 12,
         children: [
           searchField(),
+          ...(state.top10 && state.top10.length
+            ? [
+                txt("Top 10", "h4"),
+                {
+                  type: "SingleChildScrollView",
+                  direction: "horizontal",
+                  children: [{ type: "Row", gap: 8, children: state.top10.map(topCard) }],
+                },
+              ]
+            : []),
           txt("Categorías", "h5"),
           genreRail(genres),
           { type: "Column", key: "list", gap: 16, children: list },
@@ -373,10 +428,16 @@ export async function screen({ state }) {
 }
 
 async function loadFront() {
-  const [rows, cats] = await Promise.all([api("/api/home"), api("/api/categories")]);
+  const [rows, cats, movieRows, seriesRows] = await Promise.all([
+    api("/api/home"),
+    api("/api/categories"),
+    api("/api/home?section=movie"),
+    api("/api/home?section=series"),
+  ]);
   return {
     rows: trimRows(rows),
     genres: (cats.genres || []).slice(0, 60),
+    top10: buildTop10(movieRows, seriesRows),
     error: null,
   };
 }
