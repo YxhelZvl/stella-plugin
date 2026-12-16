@@ -369,6 +369,18 @@ function mainView(state) {
         gap: 12,
         children: [
           searchField(),
+          {
+            type: "TabBar",
+            key: "tabs",
+            divider: false,
+            value: state.tab || "inicio",
+            onChanged: "tab",
+            tabs: [
+              { value: "inicio", label: "Inicio" },
+              { value: "movie", label: "Películas" },
+              { value: "series", label: "Series" },
+            ],
+          },
           ...(state.top10 && state.top10.length
             ? [
                 txt("Top 10", "h4"),
@@ -401,22 +413,31 @@ function resultsView(state) {
       onPressed: { event: "more" },
     });
   }
+  const body = state.error
+    ? errorBlock(state.error)
+    : items.length
+      ? {
+          type: "Column",
+          key: "results",
+          padding: 12,
+          gap: 12,
+          children: [
+            {
+              type: "titleGrid",
+              key: "resultsGrid",
+              columns: { compact: 2, medium: 3, expanded: 4 },
+              items,
+            },
+            ...kids.filter((k) => k.type === "ElevatedButton"),
+          ],
+        }
+      : emptyBlock("Sin resultados", "No encontramos nada con esa búsqueda.", "search");
   return scaffold(
     bar({
       title: String(state.q || "Resultados").slice(0, 60),
       leading: iconButton("arrow_back", "Atrás", "Back", { event: "backHome" }),
     }),
-    {
-      type: "ListView",
-      key: "resultsGrid",
-      columns: { compact: 2, medium: 3, expanded: 4 },
-      gap: 12,
-      padding: 12,
-      items: kids,
-      empty: state.error
-        ? errorBlock(state.error)
-        : emptyBlock("Sin resultados", "No encontramos nada con esa búsqueda.", "search"),
-    },
+    body,
     { event: "backHome" },
   );
 }
@@ -470,6 +491,16 @@ export async function screenEvent(ev) {
   }
 
   if (name === "backHome") return { state: { view: "main" } };
+
+  if (name === "tab") {
+    const tab = String(value || "inicio");
+    try {
+      const rows = await api(tab === "inicio" ? "/api/home" : "/api/home?section=" + tab);
+      return { state: { tab, rows: trimRows(rows), view: "main" } };
+    } catch (e) {
+      return { state: { tab, error: String((e && e.message) || e) } };
+    }
+  }
 
   if (name === "search" || name === "genre" || name === "openList") {
     let kind = "search";
