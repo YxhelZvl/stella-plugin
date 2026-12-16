@@ -1,7 +1,7 @@
 {
   "id": "stella-tv",
   "name": "Stella TV-Pruebas",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "apiVersion": 19,
   "entry": "plugin.js",
   "icon": "icon.png",
@@ -45,7 +45,9 @@
     "label": "Stella TV",
     "icon": "movie",
     "menuOpens": "screen",
-    "opensFrom": ["menu"]
+    "opensFrom": [
+      "menu"
+    ]
   },
   "description": "Stella TV: películas, series y TV en vivo."
 }

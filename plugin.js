@@ -145,270 +145,478 @@ export async function sign({ context }) {
 }
 
 // ---------------------------------------------------------------------------
-// Pantalla propia (apiVersion 14)
+// Pantalla propia (apiVersion 14+)
 // ---------------------------------------------------------------------------
 
-function txt(value, style) {
+const MAX_ITEMS = 100;
+const PAGE_SIZE = 30;
+
+function txt(value, style, extra) {
   const node = { type: "Text", text: String(value) };
   if (style) node.style = style;
+  if (extra) Object.assign(node, extra);
   return node;
 }
 
-function compactBar(title, opts) {
-  const options = opts || {};
-  return {
+function iconButton(icon, label, labelEn, onPressed) {
+  return { type: "IconButton", icon, labelText: label, labelTextEn: labelEn, onPressed };
+}
+
+function bar(opts) {
+  const node = {
     type: "AppBar",
     mergeWithKinoBar: true,
     dense: true,
-    title: title,
-    leading: options.close
-      ? { type: "IconButton", icon: "close", labelText: "Cerrar", labelTextEn: "Close", onPressed: { close: true } }
-      : { type: "IconButton", icon: "arrow_back", labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "back" } },
+    title: opts.title,
+    leading: opts.leading,
   };
+  if (opts.actions && opts.actions.length) node.actions = opts.actions.slice(0, 4);
+  return node;
+}
+
+function scaffold(appBar, body, onBack) {
+  const node = { type: "Scaffold", appBar, body };
+  if (onBack) node.onBack = onBack;
+  return node;
+}
+
+function loadingBlock(key) {
+  return {
+    type: "Column",
+    key,
+    hidden: true,
+    padding: 16,
+    gap: 12,
+    canRequestFocus: true,
+    children: [0, 1, 2].map((i) => ({ type: "Skeleton", key: key + "-" + i, shape: "card", width: 160 })),
+  };
+}
+
+function errorBlock(message) {
+  return {
+    type: "Column",
+    key: "error",
+    gap: 8,
+    crossAxisAlignment: "center",
+    children: [
+      { type: "errorState", title: "No se pudo cargar", text: String(message || "Inténtalo de nuevo."), icon: "error" },
+      { type: "ElevatedButton", key: "retry", labelText: "Reintentar", icon: "refresh", onPressed: "refresh" },
+    ],
+  };
+}
+
+function emptyBlock(title, text, icon) {
+  return { type: "emptyState", title, text, icon };
 }
 
 function trimItem(x) {
   const out = { id: String(x.id || x.ref || ""), title: x.title || "", kind: x.kind === "series" ? "series" : "movie" };
   if (x.ref) out.ref = String(x.ref);
   if (x.poster) out.poster = String(x.poster);
+  if (x.backdrop) out.backdrop = String(x.backdrop);
   if (x.overview) out.overview = String(x.overview).slice(0, 300);
-  if (x.source) out.source = String(x.source);
   return out;
+}
+
+function safeItems(items) {
+  return (Array.isArray(items) ? items : [])
+    .filter((it) => it && it.id && it.title)
+    .slice(0, MAX_ITEMS)
+    .map(trimItem);
 }
 
 function trimRows(rows) {
   return rows.slice(0, 6).map((row) => ({
     id: String(row.id),
     title: row.title || "",
-    items: (row.items || []).slice(0, 15).map(trimItem),
+    items: safeItems((row.items || []).slice(0, 15)),
   }));
 }
 
-function genreCard(label, icon, action, arg) {
-  const tap = { event: action };
-  if (arg !== undefined) tap.arg = arg;
+function card(item, key) {
   return {
-    type: "Card",
-    flush: true,
-    onTap: tap,
+    type: "titleCard",
+    key,
+    item: trimItem(item),
+    size: "medium",
+    onTap: { event: "openTitle", arg: JSON.stringify(trimItem(item)) },
+  };
+}
+
+function rail(row, index) {
+  const items = safeItems(row.items).slice(0, 16);
+  if (!items.length) return null;
+  return {
+    type: "Column",
+    key: "rail-" + index,
+    gap: 8,
     children: [
       {
-        type: "Column",
-        padding: 16,
+        type: "Row",
         gap: 8,
-        crossAxisAlignment: "start",
-        children: [{ type: "Icon", name: icon }, txt(label, "h5")],
+        mainAxisAlignment: "spaceBetween",
+        crossAxisAlignment: "center",
+        children: [
+          txt(row.title || "", "h4", { maxLines: 1, flex: 1 }),
+          {
+            type: "TextButton",
+            key: "more-" + index,
+            labelText: "Ver más",
+            onPressed: { event: "openList", arg: JSON.stringify({ source: "cell", id: row.id, title: row.title }) },
+          },
+        ],
+      },
+      {
+        type: "SingleChildScrollView",
+        direction: "horizontal",
+        children: [{ type: "Row", gap: 8, children: items.map((it, j) => card(it, "c" + index + "-" + j)) }],
       },
     ],
   };
 }
 
-function genreCards(genres) {
-  const shown = genres.length <= 24 ? genres.slice() : genres.slice(0, 23);
-  const cards = shown.map((genre) => genreCard(genre, "movie", "genre", genre));
-  if (genres.length > 24) cards.push(genreCard("Ver todas", "search", "genres"));
-  return cards;
+const SEARCH_ACTION = { ui: [{ show: "loading" }, { hide: "list" }], event: "search" };
+
+function searchField() {
+  return {
+    type: "TextField",
+    key: "q",
+    kind: "search",
+    labelText: "Buscar en Stella TV",
+    hintText: "Película o serie",
+    maxLength: 200,
+    trailingIcon: "search",
+    trailingLabel: "Buscar",
+    onSubmitted: SEARCH_ACTION,
+    onTrailingTap: SEARCH_ACTION,
+  };
 }
 
-function mainScreen(state) {
-  const rows = state.rows || [];
-  const children = [
-    {
-      type: "TextField",
-      key: "q",
-      kind: "search",
-      labelText: "Buscar en Stella",
-      labelTextEn: "Search Stella",
-      onSubmitted: "search",
-    },
-    txt("Categorías", "h5"),
-    {
-      type: "PageView",
-      key: "genres",
-      viewportFraction: 0.96,
-      height: 96,
-      children: genreCards(state.genres || []),
-    },
-  ];
-  if (state.error) {
+function genreCarousel(genres) {
+  const list = (genres || []).slice(0, 60);
+  const shown = list.length <= 24 ? list : list.slice(0, 23);
+  const children = shown.map((genre, index) => ({
+    type: "Card",
+    flush: true,
+    key: "g-" + index,
+    onTap: { ui: [{ show: "loading" }, { hide: "list" }], event: "genre", arg: genre },
+    children: [{
+      type: "Column", padding: 12, gap: 4, crossAxisAlignment: "start",
+      children: [{ type: "Icon", name: "movie" }, txt(genre, "h5")],
+    }],
+  }));
+  if (list.length > 24) {
     children.push({
-      type: "errorState",
-      title: "No se pudo cargar",
-      description: String(state.error),
-      retry: { event: "reload" },
+      type: "Card",
+      flush: true,
+      key: "g-all",
+      onTap: { event: "allGenres" },
+      children: [{
+        type: "Column", padding: 12, gap: 4, crossAxisAlignment: "start",
+        children: [{ type: "Icon", name: "search" }, txt("Ver todas", "h5")],
+      }],
     });
   }
-  for (const row of rows) {
-    children.push({ type: "titleRail", title: row.title, items: row.items });
-  }
-  if (!rows.length && !state.error) {
-    children.push({ type: "Skeleton", variant: "card", lines: 3 });
-  }
   return {
-    type: "Scaffold",
-    appBar: compactBar("Stella TV", { close: true }),
-    body: { type: "ListView", items: children },
+    type: "PageView",
+    key: "genres",
+    viewportFraction: 0.96,
+    height: 96,
+    children,
   };
 }
 
-function listScreen(state) {
-  const items = state.items || [];
-  const children = items.map((x, index) => {
-    const tile = {
-      type: "ListTile",
-      key: String(x.id || index),
-      title: x.title || "",
-      onTap: { event: "pick", arg: JSON.stringify(x) },
-    };
-    if (x.subtitle) tile.subtitle = x.subtitle;
-    if (x.poster) tile.leading = { type: "Image", url: x.poster, aspect: "2:3", width: 40 };
-    return tile;
+function mainView(state) {
+  const rows = Array.isArray(state.rows) ? state.rows : [];
+  const genres = Array.isArray(state.genres) ? state.genres : [];
+  const list = [];
+  if (state.error) list.push(errorBlock(state.error));
+  else if (!rows.length) list.push({ type: "Skeleton", shape: "card", width: 160 });
+  else rows.forEach((row, i) => {
+    const node = rail(row, i);
+    if (node) list.push(node);
   });
-  if (!items.length) children.push({ type: "emptyState", title: "Sin resultados" });
-  return {
-    type: "Scaffold",
-    appBar: compactBar(state.title || "Stella TV"),
-    body: { type: "ListView", items: children },
-  };
+  return scaffold(
+    bar({
+      title: "Stella TV",
+      leading: iconButton("close", "Cerrar", "Close", { close: true }),
+      actions: [iconButton("search", "Buscar", "Search", { ui: [{ focus: "q" }] })],
+    }),
+    {
+      type: "SingleChildScrollView",
+      children: [{
+        type: "Column",
+        padding: 16,
+        gap: 12,
+        children: [
+          searchField(),
+          txt("Categorías", "h5"),
+          genreCarousel(genres),
+          loadingBlock("loading"),
+          { type: "Column", key: "list", gap: 16, children: list },
+        ],
+      }],
+    },
+  );
 }
 
-function detailScreen(state) {
-  const d = state.detail || {};
-  const children = [];
-  if (d.poster) children.push({ type: "Image", url: d.poster, aspect: "2:3", fit: "contain" });
-  children.push(txt(d.title || "", "h4"));
-  if (d.overview) children.push(txt(d.overview, "p"));
-  children.push({
-    type: "ElevatedButton",
-    labelText: "Reproducir",
-    labelTextEn: "Play",
-    onPressed: { go: { play: { ref: d.ref, kind: d.kind || "movie", id: d.id, title: d.title } } },
-  });
-  if (d.kind === "series" && d.ref) {
-    children.push({
+function resultsView(state) {
+  const items = safeItems(state.items);
+  const kids = items.map((it, i) => card(it, "r-" + i));
+  if (state.next && items.length < MAX_ITEMS) {
+    kids.push({
       type: "ElevatedButton",
+      key: "moreBtn",
+      labelText: "Ver más",
+      icon: "expand_more",
+      loading: state.loadingMore === true,
+      onPressed: { event: "more" },
+    });
+  }
+  return scaffold(
+    bar({
+      title: String(state.q || "Resultados").slice(0, 60),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backHome" }),
+    }),
+    {
+      type: "ListView",
+      key: "resultsGrid",
+      columns: { compact: 2, medium: 3, expanded: 4 },
+      gap: 12,
+      padding: 12,
+      items: kids,
+      empty: state.error
+        ? errorBlock(state.error)
+        : emptyBlock("Sin resultados", "No encontramos nada con esa búsqueda.", "search"),
+    },
+    { event: "backHome" },
+  );
+}
+
+function detailView(state) {
+  const d = state.detail || {};
+  const art = d.backdrop || d.poster;
+  const kids = [];
+  if (art) {
+    kids.push({
+      type: "Image",
+      url: art,
+      aspect: d.backdrop ? "16:9" : "2:3",
+      alt: d.title || "",
+      fallback: { type: "Skeleton", shape: "card", width: 160 },
+    });
+  }
+  kids.push(txt(d.title || "", "h3", { maxLines: 3 }));
+  const meta = [];
+  if (d.kind === "series") meta.push("Serie");
+  else meta.push("Película");
+  if (meta.length) kids.push(txt(meta.join(" · "), "caption", { color: "muted" }));
+  if (d.overview) kids.push(txt(d.overview, "p", { canRequestFocus: true }));
+  const buttons = [];
+  if (d.kind === "series" && d.ref) {
+    buttons.push({
+      type: "ElevatedButton",
+      key: "episodes",
       labelText: "Episodios",
-      labelTextEn: "Episodes",
+      icon: "play",
       onPressed: { event: "episodes", arg: d.ref },
     });
+  } else if (d.ref) {
+    buttons.push({
+      type: "ElevatedButton",
+      key: "play",
+      labelText: "Reproducir",
+      icon: "play",
+      onPressed: { go: { play: { ref: d.ref, kind: "movie", id: d.id, title: String(d.title || "").slice(0, 200) } } },
+    });
   }
-  return {
-    type: "Scaffold",
-    appBar: compactBar(d.title || "Detalle"),
-    body: { type: "SingleChildScrollView", children },
-  };
+  if (buttons.length) kids.push({ type: "Row", gap: 8, wrap: true, children: buttons });
+  return scaffold(
+    bar({
+      title: String(d.title || "Detalle").slice(0, 60),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backDetail" }),
+    }),
+    { type: "SingleChildScrollView", children: [{ type: "Column", padding: 16, gap: 12, children: kids }] },
+    { event: "backDetail" },
+  );
+}
+
+function episodesView(state) {
+  const items = safeItems(state.episodes);
+  return scaffold(
+    bar({
+      title: String(state.episodeTitle || "Episodios").slice(0, 60),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backDetail" }),
+    }),
+    {
+      type: "ListView",
+      key: "episodesGrid",
+      columns: { compact: 2, medium: 3, expanded: 4 },
+      gap: 12,
+      padding: 12,
+      items: items.map((it, i) => card(it, "e-" + i)),
+      empty: emptyBlock("Sin episodios", "Esta serie no devolvió episodios.", "play"),
+    },
+    { event: "backDetail" },
+  );
 }
 
 export async function screen({ state, route }) {
   const s = state || {};
   const name = (route && route.name) || "main";
-  if (name === "list") return listScreen(s);
-  if (name === "detail") return detailScreen(s);
-  return mainScreen(s);
+  if (name === "detail") return detailView(s);
+  if (name === "episodes") return episodesView(s);
+  if (s.view === "results") return resultsView(s);
+  return mainView(s);
 }
 
-function openGenre(name) {
-  if (!name) return null;
-  // Kino abre su lista "Ver más" y pagina llamando a browse("genre:<nombre>", cursor).
-  return { go: { browse: { ref: "genre:" + name, title: name } } };
+async function loadFront() {
+  const [rows, cats] = await Promise.all([api("/api/home"), api("/api/categories")]);
+  return {
+    rows: trimRows(rows),
+    genres: (cats.genres || []).slice(0, 60),
+    error: null,
+  };
+}
+
+async function loadPage(kind, arg, page) {
+  if (kind === "genre") {
+    const data = await api("/api/category?name=" + encodeURIComponent(arg) + "&page=" + page + "&size=" + PAGE_SIZE);
+    return { items: data.items || [], total: data.totalRows || 0, totalPage: data.totalPage || 1 };
+  }
+  if (kind === "cell") {
+    const data = await api("/api/browse?cell=" + encodeURIComponent(arg) + "&page=" + page + "&size=" + PAGE_SIZE);
+    return { items: data.items || [], total: 0, totalPage: data.hasMore ? page + 1 : page };
+  }
+  const data = await api("/api/search?q=" + encodeURIComponent(arg) + "&page=" + page + "&size=" + PAGE_SIZE);
+  return { items: data.items || [], total: 0, totalPage: (data.items || []).length >= PAGE_SIZE ? page + 1 : page };
 }
 
 export async function screenEvent(ev) {
   const name = ev.name;
+  const state = ev.state || {};
   const value = ev.value;
   const arg = ev.arg;
 
-  if (name === "open" || name === "reload") {
+  if (name === "open" || name === "refresh") {
     try {
-      const [rows, cats] = await Promise.all([api("/api/home"), api("/api/categories")]);
+      return { state: Object.assign({ view: "main" }, await loadFront()), ui: [{ hide: "loading" }] };
+    } catch (e) {
+      return { state: { error: String((e && e.message) || e) }, ui: [{ hide: "loading" }] };
+    }
+  }
+
+  if (name === "backHome") return { state: { view: "main" } };
+
+  if (name === "search" || name === "genre" || name === "openList") {
+    let kind = "search";
+    let target = String(value || "").trim();
+    let title = target;
+    if (name === "genre") {
+      kind = "genre";
+      target = String(value || arg || "");
+      title = target;
+    } else if (name === "openList") {
+      let info;
+      try {
+        info = JSON.parse(arg);
+      } catch (e) {
+        return null;
+      }
+      kind = "cell";
+      target = String(info.id || "");
+      title = String(info.title || "Lista");
+    }
+    if (!target) return { ui: [{ hide: "loading" }] };
+    try {
+      const page = await loadPage(kind, target, 1);
       return {
-        state: { rows: trimRows(rows), genres: (cats.genres || []).slice(0, 60), error: null },
+        state: {
+          view: "results",
+          items: page.items.map(trimItem),
+          q: title,
+          listKind: kind,
+          listArg: target,
+          page: 1,
+          next: page.items.length >= PAGE_SIZE,
+          error: null,
+        },
+        ui: [{ hide: "loading" }],
       };
     } catch (e) {
-      return { state: { error: String((e && e.message) || e) } };
+      return {
+        state: { view: "results", items: [], q: title, error: String((e && e.message) || e) },
+        ui: [{ hide: "loading" }],
+      };
     }
   }
 
-  if (name === "back") return { route: { pop: true } };
-
-  if (name === "search") {
-    const q = String(value || "").trim();
-    if (!q) return null;
+  if (name === "more") {
+    const page = Number(state.page || 1) + 1;
+    const items = Array.isArray(state.items) ? state.items.slice() : [];
     try {
-      const data = await api("/api/search?q=" + encodeURIComponent(q));
-      const items = (data.items || []).map((x) => trimItem(Object.assign({ source: "vod" }, x)));
-      const channels = await api("/api/live/channels?size=1000");
-      for (const ch of channels.items || []) {
-        if (String(ch.title).toLowerCase().includes(q.toLowerCase())) {
-          items.push({ id: String(ch.id), ref: "live:" + ch.ref, title: ch.title, kind: "movie", source: "live" });
-        }
-      }
-      return { state: { items: items.slice(0, 60), title: "Buscar: " + q }, route: { push: "list" } };
+      const data = await loadPage(state.listKind || "search", state.listArg || state.q, page);
+      const merged = items.concat(data.items.map(trimItem)).slice(0, MAX_ITEMS);
+      return {
+        state: {
+          items: merged,
+          page,
+          next: data.items.length >= PAGE_SIZE && merged.length < MAX_ITEMS,
+          loadingMore: false,
+        },
+      };
     } catch (e) {
-      return { toast: String((e && e.message) || e) };
+      return { state: { loadingMore: false }, toast: String((e && e.message) || e) };
     }
   }
 
-  if (name === "genre") {
-    return openGenre(String(arg || ""));
-  }
-
-  if (name === "genres") {
-    const genres = ((ev.state || {}).genres) || [];
-    if (!genres.length) return null;
+  if (name === "allGenres") {
+    const genres = Array.isArray(state.genres) ? state.genres : [];
     return {
-      state: { items: genres.map((g) => ({ id: g, title: g, source: "genre" })), title: "Categorías" },
-      route: { push: "list" },
+      state: {
+        view: "results",
+        items: genres.map((g) => ({ id: g, ref: g, title: g, kind: "movie" })),
+        q: "Categorías",
+        listKind: "genre",
+        page: 1,
+        next: false,
+      },
     };
   }
 
-  if (name === "pick") {
-    let picked;
+  if (name === "openTitle") {
+    let item;
     try {
-      picked = JSON.parse(arg);
+      item = JSON.parse(arg);
     } catch (e) {
       return null;
     }
-    if (picked.source === "genre") return openGenre(picked.title);
+    return { state: { detail: trimItem(item) }, route: { push: "detail" } };
+  }
+
+  if (name === "episodes") {
+    const code = String(arg || "").split(":").pop();
     try {
-      if (picked.source === "live-cat") {
-        const page = await api("/api/live/channels?category=" + encodeURIComponent(picked.id) + "&size=500");
+      const data = await api("/api/episodes?code=" + encodeURIComponent(code));
+      const episodes = (data.episodes || []).map((ep) => {
+        const code = String(ep.ref || "").split(":").pop();
         return {
-          state: {
-            items: (page.items || []).map((ch) => ({ id: String(ch.id), ref: "live:" + ch.ref, title: ch.title, kind: "movie", source: "live" })),
-            title: picked.title,
-          },
-          route: { push: "list" },
+          id: code,
+          ref: "episode:" + code,
+          title: "T" + ep.season + " E" + ep.number + " · " + ep.title,
+          kind: "movie",
         };
-      }
-      if (picked.source === "cell") {
-        const page = await api("/api/browse?cell=" + encodeURIComponent(picked.id));
-        return {
-          state: { items: (page.items || []).map((x) => trimItem(Object.assign({ source: "vod" }, x))), title: picked.title },
-          route: { push: "list" },
-        };
-      }
-      return { state: { detail: picked }, route: { push: "detail" } };
+      });
+      return {
+        state: { episodes, episodeTitle: "Episodios · " + (data.title || "") },
+        route: { push: "episodes" },
+      };
     } catch (e) {
       return { toast: String((e && e.message) || e) };
     }
   }
 
-  if (name === "episodes") {
-    try {
-      const data = await api("/api/episodes?code=" + encodeURIComponent(arg));
-      const items = (data.episodes || []).map((ep) => ({
-        id: String(ep.ref),
-        ref: "episode:" + ep.ref,
-        title: "T" + ep.season + " E" + ep.number + " · " + ep.title,
-        kind: "movie",
-        source: "vod",
-      }));
-      return { state: { items, title: "Episodios" }, route: { push: "list" } };
-    } catch (e) {
-      return { toast: String((e && e.message) || e) };
-    }
-  }
+  if (name === "backDetail") return { route: { pop: true } };
 
   return null;
 }
