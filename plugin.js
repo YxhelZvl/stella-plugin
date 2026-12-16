@@ -180,18 +180,6 @@ function scaffold(appBar, body, onBack) {
   return node;
 }
 
-function loadingBlock(key) {
-  return {
-    type: "Column",
-    key,
-    hidden: true,
-    padding: 16,
-    gap: 12,
-    canRequestFocus: true,
-    children: [0, 1, 2].map((i) => ({ type: "Skeleton", key: key + "-" + i, shape: "card", width: 160 })),
-  };
-}
-
 function errorBlock(message) {
   return {
     type: "Column",
@@ -275,7 +263,7 @@ function rail(row, index) {
   };
 }
 
-const SEARCH_ACTION = { ui: [{ show: "loading" }, { hide: "list" }], event: "search" };
+const SEARCH_ACTION = { event: "search" };
 
 function searchField() {
   return {
@@ -299,7 +287,7 @@ function genreRail(genres) {
     flush: true,
     key: "g-" + index,
     width: 160,
-    onTap: { ui: [{ show: "loading" }, { hide: "list" }], event: "genre", arg: genre },
+    onTap: { event: "genre", arg: genre },
     children: [{
       type: "Column", padding: 12, gap: 4, crossAxisAlignment: "start",
       children: [{ type: "Icon", name: "movie" }, txt(genre, "h5", { maxLines: 2 })],
@@ -338,7 +326,6 @@ function mainView(state) {
           searchField(),
           txt("Categorías", "h5"),
           genreRail(genres),
-          loadingBlock("loading"),
           { type: "Column", key: "list", gap: 16, children: list },
         ],
       }],
@@ -486,13 +473,13 @@ export async function screenEvent(ev) {
 
   if (name === "open" || name === "refresh") {
     try {
-      return { state: Object.assign({ view: "main" }, await loadFront()), ui: [{ hide: "loading" }] };
+      return { state: Object.assign({ view: "main" }, await loadFront()) };
     } catch (e) {
-      return { state: { error: String((e && e.message) || e) }, ui: [{ hide: "loading" }] };
+      return { state: { error: String((e && e.message) || e) } };
     }
   }
 
-  if (name === "backHome") return { state: { view: "main" }, ui: [{ show: "list" }, { hide: "loading" }] };
+  if (name === "backHome") return { state: { view: "main" } };
 
   if (name === "search" || name === "genre" || name === "openList") {
     let kind = "search";
@@ -527,12 +514,10 @@ export async function screenEvent(ev) {
           next: page.items.length >= PAGE_SIZE,
           error: null,
         },
-        ui: [{ hide: "loading" }],
       };
     } catch (e) {
       return {
         state: { view: "results", items: [], q: title, error: String((e && e.message) || e) },
-        ui: [{ hide: "loading" }],
       };
     }
   }
