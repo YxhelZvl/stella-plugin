@@ -148,8 +148,10 @@ export async function sign({ context }) {
 // Pantalla propia (apiVersion 14+)
 // ---------------------------------------------------------------------------
 
-const MAX_ITEMS = 100;
+const MAX_ITEMS = 48;
 const PAGE_SIZE = 30;
+const CAST_PAGE_SIZE = 24;
+const MAX_CAST = 48;
 
 function txt(value, style, extra) {
   const node = { type: "Text", text: String(value) };
@@ -193,8 +195,11 @@ function errorBlock(message) {
   };
 }
 
-function emptyBlock(title, text, icon) {
-  return { type: "emptyState", title, text, icon };
+function emptyBlock(title, text, icon, titleEn, textEn) {
+  const node = { type: "emptyState", title, text, icon };
+  if (titleEn) node.titleEn = titleEn;
+  if (textEn) node.textEn = textEn;
+  return node;
 }
 
 function trimItem(x) {
@@ -202,7 +207,6 @@ function trimItem(x) {
   if (x.ref) out.ref = String(x.ref);
   if (x.poster) out.poster = String(x.poster);
   if (x.backdrop) out.backdrop = String(x.backdrop);
-  if (x.overview) out.overview = String(x.overview).slice(0, 300);
   return out;
 }
 
@@ -211,6 +215,81 @@ function safeItems(items) {
     .filter((it) => it && it.id && it.title)
     .slice(0, MAX_ITEMS)
     .map(trimItem);
+}
+
+function canShowImage(url) {
+  if (!url) return false;
+  const text = String(url);
+  if (/^https:\/\//i.test(text)) return true;
+  return typeof kino !== "undefined" && kino.screen && kino.screen.httpImages === true;
+}
+
+function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean).slice(0, 2);
+  const out = parts.map((word) => word.charAt(0)).join("").toUpperCase();
+  return out || "?";
+}
+
+function avatarNode(person, radius) {
+  const p = person || {};
+  const node = {
+    type: "CircleAvatar",
+    text: initials(p.name),
+    radius: radius || 24,
+    labelText: String(p.name || ""),
+  };
+  if (p.profile && canShowImage(p.profile)) node.image = String(p.profile);
+  return node;
+}
+
+function trimCast(items) {
+  return (Array.isArray(items) ? items : [])
+    .filter((p) => p && p.code && p.name)
+    .slice(0, CAST_PAGE_SIZE)
+    .map((p) => {
+      const out = { code: String(p.code), name: String(p.name).slice(0, 120) };
+      if (p.profile) out.profile = String(p.profile);
+      return out;
+    });
+}
+
+function trimDetail(d) {
+  const data = d || {};
+  const cast = trimCast(((data.casts || {}).items));
+  const out = {
+    code: String(data.code || ""),
+    kind: data.kind === "series" ? "series" : "movie",
+    ref: String(data.ref || ((data.kind === "series" ? "series" : "movie") + ":" + String(data.code || ""))),
+    title: String(data.title || "").slice(0, 200),
+    overview: String(data.overview || "").slice(0, 800),
+    genres: (Array.isArray(data.genres) ? data.genres : []).slice(0, 4).map((g) => String(g).slice(0, 40)),
+    casts: cast,
+    castPage: Math.max(1, Number((data.casts || {}).page || 1)),
+    castHasMore: !!((data.casts || {}).hasMore) && cast.length < MAX_CAST,
+  };
+  if (data.poster) out.poster = String(data.poster);
+  if (data.backdrop) out.backdrop = String(data.backdrop);
+  const rating = Number(data.rating);
+  if (isFinite(rating) && rating > 0) out.rating = Math.round(rating * 10) / 10;
+  const year = Number(data.year);
+  if (isFinite(year) && year >= 1870 && year <= 2100) out.year = year;
+  const runtime = Number(data.runtime);
+  if (isFinite(runtime) && runtime > 0) out.runtime = runtime;
+  if (data.adult === true) out.adult = true;
+  return out;
+}
+
+function trimPerson(d) {
+  const data = d || {};
+  const out = {
+    code: String(data.code || ""),
+    name: String(data.name || "").slice(0, 120),
+    biography: String(data.biography || "").slice(0, 450),
+  };
+  if (data.profile) out.profile = String(data.profile);
+  if (data.birthday) out.birthday = String(data.birthday).slice(0, 40);
+  if (data.placeOfBirth) out.placeOfBirth = String(data.placeOfBirth).slice(0, 80);
+  return out;
 }
 
 function trimRows(rows) {
@@ -400,50 +479,258 @@ function mainView(state) {
   );
 }
 
-function resultsView(state) {
+function posterFallback(kind) {
+  return {
+    type: "Stack",
+    color: "surface",
+    children: [{ type: "Icon", name: kind === "series" ? "tv" : "movie" }],
+  };
+}
+
+function posterTile(item, key) {
+  const it = trimItem(item);
+  const image = {
+    type: "Image",
+    aspect: "2:3",
+    fit: "cover",
+    alt: it.title || "",
+    fallback: posterFallback(it.kind),
+  };
+  if (it.poster && canShowImage(it.poster)) image.url = it.poster;
+  return {
+    type: "Card",
+    key,
+    flush: true,
+    gap: 0,
+    onTap: { event: "openTitle", arg: JSON.stringify(it) },
+    children: [
+      image,
+      {
+        type: "Column",
+        padding: 8,
+        gap: 4,
+        children: [txt(it.title || "Sin título", "caption", { maxLines: 2 })],
+      },
+    ],
+  };
+}
+
+function posterGrid(items, key, prefix) {
+  return {
+    type: "GridView",
+    key,
+    columns: { compact: 2, medium: 3, expanded: 4 },
+    gap: 8,
+    children: items.map((it, i) => posterTile(it, prefix + i)),
+  };
+}
+
+function moreButton(state) {
   const items = safeItems(state.items);
-  const kids = items.map((it, i) => card(it, "r-" + i));
-  if (state.next && items.length < MAX_ITEMS) {
-    kids.push({
+  if (!state.next || items.length >= MAX_ITEMS) return null;
+  return {
+    type: "ElevatedButton",
+    key: "moreBtn",
+    labelText: "Ver más",
+    labelTextEn: "See more",
+    icon: "expand_more",
+    loading: state.loadingMore === true,
+    onPressed: { event: "more" },
+  };
+}
+
+function castTile(person, key) {
+  return {
+    type: "ListTile",
+    key,
+    title: String(person.name || "").slice(0, 120),
+    leading: avatarNode(person, 24),
+    trailing: { type: "Icon", name: "arrow_forward" },
+    onTap: { event: "openPerson", arg: JSON.stringify({ code: person.code, name: person.name }) },
+  };
+}
+
+function detailMeta(detail) {
+  const parts = [];
+  if (detail.year) parts.push(String(detail.year));
+  if (detail.runtime) parts.push(String(detail.runtime) + " min");
+  if (detail.rating) parts.push(String(detail.rating) + "/10");
+  if (detail.genres && detail.genres.length) parts.push(detail.genres.slice(0, 3).join(", "));
+  return parts.join(" · ");
+}
+
+function detailView(state) {
+  const detail = state.detail || {};
+  const cast = Array.isArray(detail.casts) ? detail.casts : [];
+  const playItem = {
+    ref: detail.ref,
+    kind: detail.kind === "series" ? "series" : "movie",
+    id: detail.code,
+    title: detail.title || "",
+  };
+  if (detail.adult === true) playItem.adult = true;
+  const action = playItem.kind === "series" ? { go: { title: playItem } } : { go: { play: playItem } };
+
+  const poster = {
+    type: "Image",
+    aspect: "2:3",
+    fit: "cover",
+    width: 120,
+    alt: detail.title || "",
+    fallback: posterFallback(playItem.kind),
+  };
+  if (detail.poster && canShowImage(detail.poster)) poster.url = detail.poster;
+
+  const info = [txt(detail.title || "Sin título", "h3", { maxLines: 3 })];
+  const meta = detailMeta(detail);
+  if (meta) info.push(txt(meta, "caption", { color: "muted", maxLines: 2 }));
+
+  const children = [
+    {
+      type: "Row",
+      gap: 12,
+      crossAxisAlignment: "start",
+      children: [
+        poster,
+        { type: "Column", flex: 1, gap: 8, crossAxisAlignment: "start", children: info },
+      ],
+    },
+    {
       type: "ElevatedButton",
-      key: "moreBtn",
-      labelText: "Ver más",
+      key: "playBtn",
+      labelText: playItem.kind === "series" ? "Ver episodios" : "Reproducir",
+      labelTextEn: playItem.kind === "series" ? "Episodes" : "Play",
+      icon: playItem.kind === "series" ? "list" : "play",
+      onPressed: action,
+    },
+  ];
+  if (detail.overview) children.push(txt(detail.overview, "p", { maxLines: 6 }));
+  children.push(txt("Actrices", "h4", { textEn: "Actresses" }));
+  if (cast.length) {
+    children.push({
+      type: "Column",
+      key: "castList",
+      gap: 0,
+      children: cast.map((person, i) => castTile(person, "cast-" + i)),
+    });
+  } else {
+    children.push(
+      txt("No hay actrices registradas para este título.", "caption", {
+        color: "muted",
+        textEn: "No actresses listed for this title.",
+      })
+    );
+  }
+  if (detail.castHasMore && cast.length < MAX_CAST) {
+    children.push({
+      type: "ElevatedButton",
+      key: "moreCastBtn",
+      labelText: "Ver más actrices",
+      labelTextEn: "More actresses",
       icon: "expand_more",
-      loading: state.loadingMore === true,
-      onPressed: { event: "more" },
+      onPressed: { event: "moreCast" },
     });
   }
-  const body = state.error
-    ? errorBlock(state.error)
-    : items.length
-      ? {
-          type: "Column",
-          key: "results",
-          padding: 12,
-          gap: 12,
-          children: [
-            {
-              type: "titleGrid",
-              key: "resultsGrid",
-              columns: { compact: 2, medium: 3, expanded: 4 },
-              items,
-            },
-            ...kids.filter((k) => k.type === "ElevatedButton"),
-          ],
-        }
-      : emptyBlock("Sin resultados", "No encontramos nada con esa búsqueda.", "search");
+  return scaffold(
+    bar({
+      title: String(detail.title || "Detalle").slice(0, 60),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "back" }),
+    }),
+    {
+      type: "SingleChildScrollView",
+      key: "detailScroll",
+      children: [{ type: "Column", padding: 16, gap: 12, children }],
+    },
+    { event: "back" }
+  );
+}
+
+function personView(state) {
+  const person = state.person || {};
+  const items = safeItems(state.items);
+  const info = [txt(person.name || "Actriz", "h3", { maxLines: 2 })];
+  const bits = [];
+  if (person.birthday) bits.push(person.birthday);
+  if (person.placeOfBirth) bits.push(person.placeOfBirth);
+  if (bits.length) info.push(txt(bits.join(" · "), "caption", { color: "muted", maxLines: 2 }));
+
+  const children = [
+    {
+      type: "Row",
+      gap: 12,
+      crossAxisAlignment: "center",
+      children: [
+        avatarNode(person, 40),
+        { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: info },
+      ],
+    },
+  ];
+  if (person.biography) children.push(txt(person.biography, "p", { maxLines: 5 }));
+  children.push(txt("Películas y series", "h4", { textEn: "Movies and series" }));
+  if (items.length) {
+    children.push(posterGrid(items, "personWorks", "work-"));
+  } else {
+    children.push(
+      txt("No hay películas ni series registradas.", "p", {
+        color: "muted",
+        textEn: "No movies or series listed.",
+      })
+    );
+  }
+  const more = moreButton(state);
+  if (more) children.push(more);
+
+  return scaffold(
+    bar({
+      title: String(person.name || "Actriz").slice(0, 60),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "back" }),
+    }),
+    {
+      type: "SingleChildScrollView",
+      key: "personScroll",
+      children: [{ type: "Column", padding: 16, gap: 12, children }],
+    },
+    { event: "back" }
+  );
+}
+
+function resultsView(state) {
+  const items = safeItems(state.items);
+  let body;
+  if (state.listError) {
+    body = errorBlock(state.listError);
+  } else if (items.length) {
+    const children = [posterGrid(items, "resultsGrid", "res-")];
+    const more = moreButton(state);
+    if (more) children.push(more);
+    body = {
+      type: "SingleChildScrollView",
+      key: "resultsScroll",
+      children: [{ type: "Column", padding: 12, gap: 12, children }],
+    };
+  } else {
+    body = emptyBlock(
+      "Sin resultados",
+      "No encontramos nada con esa búsqueda.",
+      "search",
+      "No results",
+      "Nothing matched that search."
+    );
+  }
   return scaffold(
     bar({
       title: String(state.q || "Resultados").slice(0, 60),
-      leading: iconButton("arrow_back", "Atrás", "Back", { event: "backHome" }),
+      leading: iconButton("arrow_back", "Atrás", "Back", { event: "back" }),
     }),
     body,
-    { event: "backHome" },
+    { event: "back" }
   );
 }
 
 export async function screen({ state }) {
   const s = state || {};
+  if (s.view === "detail") return detailView(s);
+  if (s.view === "person") return personView(s);
   if (s.view === "results") return resultsView(s);
   return mainView(s);
 }
@@ -476,6 +763,33 @@ async function loadPage(kind, arg, page) {
   return { items: data.items || [], total: 0, totalPage: (data.items || []).length >= PAGE_SIZE ? page + 1 : page };
 }
 
+function currentFrame(state) {
+  const view = state.view || "main";
+  if (view === "results") {
+    return {
+      view: "results",
+      listKind: state.listKind || "search",
+      listArg: state.listArg || state.q || "",
+      q: state.q || "",
+    };
+  }
+  if (view === "detail") {
+    const detail = state.detail || {};
+    return { view: "detail", code: detail.code || "", kind: detail.kind || "movie" };
+  }
+  if (view === "person") {
+    const person = state.person || {};
+    return { view: "person", code: person.code || "", name: person.name || "" };
+  }
+  return { view: "main" };
+}
+
+function nextHistory(state) {
+  const history = Array.isArray(state.history) ? state.history.slice() : [];
+  history.push(currentFrame(state));
+  return history.slice(-10);
+}
+
 export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
@@ -484,21 +798,36 @@ export async function screenEvent(ev) {
 
   if (name === "open" || name === "refresh") {
     try {
-      return { state: Object.assign({ view: "main" }, await loadFront()) };
+      const front = await loadFront();
+      return {
+        state: Object.assign(
+          {
+            view: "main",
+            history: [],
+            detail: null,
+            person: null,
+            items: [],
+            itemsOwner: null,
+            listError: null,
+            loadingMore: false,
+          },
+          front
+        ),
+      };
     } catch (e) {
-      return { state: { error: String((e && e.message) || e) } };
+      return { state: { view: "main", history: [], error: String((e && e.message) || e) } };
     }
   }
 
-  if (name === "backHome") return { state: { view: "main" } };
+  if (name === "backHome") return { state: { view: "main", history: [] } };
 
   if (name === "tab") {
     const tab = String(value || "inicio");
     try {
       const rows = await api(tab === "inicio" ? "/api/home" : "/api/home?section=" + tab);
-      return { state: { tab, rows: trimRows(rows), view: "main" } };
+      return { state: { tab, rows: trimRows(rows), view: "main", error: null } };
     } catch (e) {
-      return { state: { tab, error: String((e && e.message) || e) } };
+      return { state: { tab, error: String((e && e.message) || e), view: "main" } };
     }
   }
 
@@ -524,21 +853,37 @@ export async function screenEvent(ev) {
     if (!target) return { ui: [{ hide: "loading" }] };
     try {
       const page = await loadPage(kind, target, 1);
+      const items = page.items.map(trimItem);
       return {
         state: {
           view: "results",
-          items: page.items.map(trimItem),
+          history: [{ view: "main" }],
+          items,
           q: title,
           listKind: kind,
           listArg: target,
           page: 1,
-          next: page.items.length >= PAGE_SIZE,
-          error: null,
+          next: page.items.length >= PAGE_SIZE && items.length < MAX_ITEMS,
+          itemsOwner: "results",
+          loadingMore: false,
+          listError: null,
         },
       };
     } catch (e) {
       return {
-        state: { view: "results", items: [], q: title, error: String((e && e.message) || e) },
+        state: {
+          view: "results",
+          history: [{ view: "main" }],
+          items: [],
+          q: title,
+          listKind: kind,
+          listArg: target,
+          page: 1,
+          next: false,
+          itemsOwner: "results",
+          loadingMore: false,
+          listError: String((e && e.message) || e),
+        },
       };
     }
   }
@@ -546,15 +891,37 @@ export async function screenEvent(ev) {
   if (name === "more") {
     const page = Number(state.page || 1) + 1;
     const items = Array.isArray(state.items) ? state.items.slice() : [];
+    const isPerson = state.view === "person" || String(state.itemsOwner || "").startsWith("person:");
     try {
+      if (isPerson) {
+        const person = state.person || {};
+        const code = String(person.code || state.listArg || "");
+        if (!code) return null;
+        const data = await api(
+          "/api/person?code=" + encodeURIComponent(code) + "&page=" + page + "&size=" + PAGE_SIZE
+        );
+        const works = data.works || {};
+        const added = (works.items || []).map(trimItem).filter((it) => it.id && it.title);
+        const merged = items.concat(added).slice(0, MAX_ITEMS);
+        return {
+          state: {
+            items: merged,
+            page,
+            next: !!works.hasMore && added.length > 0 && merged.length < MAX_ITEMS,
+            loadingMore: false,
+          },
+        };
+      }
       const data = await loadPage(state.listKind || "search", state.listArg || state.q, page);
-      const merged = items.concat(data.items.map(trimItem)).slice(0, MAX_ITEMS);
+      const added = data.items.map(trimItem);
+      const merged = items.concat(added).slice(0, MAX_ITEMS);
       return {
         state: {
           items: merged,
           page,
           next: data.items.length >= PAGE_SIZE && merged.length < MAX_ITEMS,
           loadingMore: false,
+          itemsOwner: "results",
         },
       };
     } catch (e) {
@@ -569,8 +936,197 @@ export async function screenEvent(ev) {
     } catch (e) {
       return null;
     }
-    const kind = item.kind === "series" ? "series" : "movie";
-    return { go: { title: { ref: item.ref, kind, id: item.id, title: String(item.title || "").slice(0, 200) } } };
+    const kind = item.kind === "series" || item.kind === "tv" ? "series" : "movie";
+    const rawRef = String(item.ref || "");
+    const cut = rawRef.indexOf(":");
+    const code = String(cut >= 0 ? rawRef.slice(cut + 1) : item.id || rawRef || "");
+    if (!code) return { toast: "No se pudo abrir el título." };
+    try {
+      const data = await api(
+        "/api/title?code=" + encodeURIComponent(code) + "&kind=" + kind + "&page=1&size=" + CAST_PAGE_SIZE
+      );
+      const detail = trimDetail(data);
+      if (!detail.code || !detail.title) return { toast: "No se pudo abrir el título." };
+      return {
+        state: {
+          view: "detail",
+          history: nextHistory(state),
+          detail,
+          detailError: null,
+        },
+      };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "openPerson") {
+    let info;
+    try {
+      info = JSON.parse(arg);
+    } catch (e) {
+      return null;
+    }
+    const code = String((info && info.code) || "");
+    if (!code) return { toast: "No se pudo abrir la actriz." };
+    try {
+      const data = await api(
+        "/api/person?code=" + encodeURIComponent(code) + "&page=1&size=" + PAGE_SIZE
+      );
+      const person = trimPerson(data);
+      if (!person.code || !person.name) return { toast: "No se pudo abrir la actriz." };
+      const works = data.works || {};
+      const items = (works.items || []).map(trimItem).filter((it) => it.id && it.title);
+      return {
+        state: {
+          view: "person",
+          history: nextHistory(state),
+          person,
+          items,
+          itemsOwner: "person:" + person.code,
+          page: 1,
+          next: !!works.hasMore && items.length < MAX_ITEMS,
+          loadingMore: false,
+          listError: null,
+        },
+      };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "moreCast") {
+    const detail = state.detail;
+    if (!detail || !detail.code) return null;
+    const page = Number(detail.castPage || 1) + 1;
+    try {
+      const data = await api(
+        "/api/casts?code=" +
+          encodeURIComponent(detail.code) +
+          "&kind=" +
+          encodeURIComponent(detail.kind || "movie") +
+          "&page=" +
+          page +
+          "&size=" +
+          CAST_PAGE_SIZE
+      );
+      const added = trimCast(data.items);
+      const casts = (Array.isArray(detail.casts) ? detail.casts : []).concat(added).slice(0, MAX_CAST);
+      const updated = Object.assign({}, detail, {
+        casts,
+        castPage: page,
+        castHasMore: !!data.hasMore && added.length > 0 && casts.length < MAX_CAST,
+      });
+      return { state: { detail: updated } };
+    } catch (e) {
+      return { toast: String((e && e.message) || e) };
+    }
+  }
+
+  if (name === "back") {
+    const history = Array.isArray(state.history) ? state.history.slice() : [];
+    if (!history.length) return { state: { view: "main", history: [] } };
+    const prev = history.pop();
+    if (!prev || prev.view === "main") return { state: { view: "main", history } };
+
+    if (prev.view === "results") {
+      const same =
+        state.itemsOwner === "results" &&
+        state.listKind === prev.listKind &&
+        state.listArg === prev.listArg;
+      if (same) {
+        return { state: { view: "results", history, q: prev.q || state.q || "" } };
+      }
+      try {
+        const page = await loadPage(prev.listKind || "search", prev.listArg || "", 1);
+        const items = page.items.map(trimItem);
+        return {
+          state: {
+            view: "results",
+            history,
+            items,
+            q: prev.q || prev.listArg || "",
+            listKind: prev.listKind || "search",
+            listArg: prev.listArg || "",
+            page: 1,
+            next: page.items.length >= PAGE_SIZE && items.length < MAX_ITEMS,
+            itemsOwner: "results",
+            loadingMore: false,
+            listError: null,
+          },
+        };
+      } catch (e) {
+        return {
+          state: {
+            view: "results",
+            history,
+            items: [],
+            q: prev.q || "",
+            listKind: prev.listKind || "search",
+            listArg: prev.listArg || "",
+            page: 1,
+            next: false,
+            itemsOwner: "results",
+            loadingMore: false,
+            listError: String((e && e.message) || e),
+          },
+        };
+      }
+    }
+
+    if (prev.view === "detail") {
+      const detail = state.detail || {};
+      if (detail.code === prev.code && detail.kind === (prev.kind || "movie")) {
+        return { state: { view: "detail", history } };
+      }
+      try {
+        const data = await api(
+          "/api/title?code=" +
+            encodeURIComponent(prev.code || "") +
+            "&kind=" +
+            encodeURIComponent(prev.kind || "movie") +
+            "&page=1&size=" +
+            CAST_PAGE_SIZE
+        );
+        const loaded = trimDetail(data);
+        if (!loaded.code || !loaded.title) return { toast: "No se pudo abrir el título." };
+        return { state: { view: "detail", history, detail: loaded, detailError: null } };
+      } catch (e) {
+        return { toast: String((e && e.message) || e) };
+      }
+    }
+
+    if (prev.view === "person") {
+      const person = state.person || {};
+      const same = person.code === prev.code && state.itemsOwner === "person:" + prev.code;
+      if (same) return { state: { view: "person", history } };
+      try {
+        const data = await api(
+          "/api/person?code=" + encodeURIComponent(prev.code || "") + "&page=1&size=" + PAGE_SIZE
+        );
+        const loaded = trimPerson(data);
+        if (!loaded.code || !loaded.name) return { toast: "No se pudo abrir la actriz." };
+        const works = data.works || {};
+        const items = (works.items || []).map(trimItem).filter((it) => it.id && it.title);
+        return {
+          state: {
+            view: "person",
+            history,
+            person: loaded,
+            items,
+            itemsOwner: "person:" + loaded.code,
+            page: 1,
+            next: !!works.hasMore && items.length < MAX_ITEMS,
+            loadingMore: false,
+            listError: null,
+          },
+        };
+      } catch (e) {
+        return { toast: String((e && e.message) || e) };
+      }
+    }
+
+    return { state: { view: "main", history } };
   }
 
   return null;
