@@ -151,7 +151,7 @@ export async function sign({ context }) {
 const MAX_ITEMS = 48;
 const PAGE_SIZE = 30;
 const CAST_PAGE_SIZE = 24;
-const MAX_CAST = 48;
+const MAX_CAST = 60;
 
 function txt(value, style, extra) {
   const node = { type: "Text", text: String(value) };
@@ -539,14 +539,30 @@ function moreButton(state) {
   };
 }
 
-function castTile(person, key) {
+function scrollKey(prefix, id) {
+  const clean = String(id || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 28);
+  return prefix + clean;
+}
+
+function castCard(person, key) {
   return {
-    type: "ListTile",
+    type: "Card",
     key,
-    title: String(person.name || "").slice(0, 120),
-    leading: avatarNode(person, 24),
-    trailing: { type: "Icon", name: "arrow_forward" },
+    width: 96,
+    flush: true,
     onTap: { event: "openPerson", arg: JSON.stringify({ code: person.code, name: person.name }) },
+    children: [
+      {
+        type: "Column",
+        padding: 8,
+        gap: 4,
+        crossAxisAlignment: "center",
+        children: [
+          avatarNode(person, 28),
+          txt(String(person.name || "").slice(0, 120), "caption", { maxLines: 2, textAlign: "center" }),
+        ],
+      },
+    ],
   };
 }
 
@@ -605,19 +621,19 @@ function detailView(state) {
     },
   ];
   if (detail.overview) children.push(txt(detail.overview, "p", { maxLines: 6 }));
-  children.push(txt("Actrices", "h4", { textEn: "Actresses" }));
+  children.push(txt("Reparto", "h4", { textEn: "Cast" }));
   if (cast.length) {
     children.push({
-      type: "Column",
-      key: "castList",
-      gap: 0,
-      children: cast.map((person, i) => castTile(person, "cast-" + i)),
+      type: "SingleChildScrollView",
+      key: "castRail",
+      direction: "horizontal",
+      children: [{ type: "Row", gap: 8, children: cast.map((person, i) => castCard(person, "cast-" + i)) }],
     });
   } else {
     children.push(
-      txt("No hay actrices registradas para este título.", "caption", {
+      txt("No hay reparto registrado para este título.", "caption", {
         color: "muted",
-        textEn: "No actresses listed for this title.",
+        textEn: "No cast listed for this title.",
       })
     );
   }
@@ -625,8 +641,8 @@ function detailView(state) {
     children.push({
       type: "ElevatedButton",
       key: "moreCastBtn",
-      labelText: "Ver más actrices",
-      labelTextEn: "More actresses",
+      labelText: "Ver más reparto",
+      labelTextEn: "More cast",
       icon: "expand_more",
       onPressed: { event: "moreCast" },
     });
@@ -638,7 +654,7 @@ function detailView(state) {
     }),
     {
       type: "SingleChildScrollView",
-      key: "detailScroll",
+      key: scrollKey("d", detail.code),
       children: [{ type: "Column", padding: 16, gap: 12, children }],
     },
     { event: "back" }
@@ -648,7 +664,7 @@ function detailView(state) {
 function personView(state) {
   const person = state.person || {};
   const items = safeItems(state.items);
-  const info = [txt(person.name || "Actriz", "h3", { maxLines: 2 })];
+  const info = [txt(person.name || "Reparto", "h3", { maxLines: 2 })];
   const bits = [];
   if (person.birthday) bits.push(person.birthday);
   if (person.placeOfBirth) bits.push(person.placeOfBirth);
@@ -682,12 +698,12 @@ function personView(state) {
 
   return scaffold(
     bar({
-      title: String(person.name || "Actriz").slice(0, 60),
+      title: String(person.name || "Reparto").slice(0, 60),
       leading: iconButton("arrow_back", "Atrás", "Back", { event: "back" }),
     }),
     {
       type: "SingleChildScrollView",
-      key: "personScroll",
+      key: scrollKey("p", person.code),
       children: [{ type: "Column", padding: 16, gap: 12, children }],
     },
     { event: "back" }
@@ -705,7 +721,7 @@ function resultsView(state) {
     if (more) children.push(more);
     body = {
       type: "SingleChildScrollView",
-      key: "resultsScroll",
+      key: scrollKey("r", state.listArg || state.q),
       children: [{ type: "Column", padding: 12, gap: 12, children }],
     };
   } else {
@@ -968,13 +984,13 @@ export async function screenEvent(ev) {
       return null;
     }
     const code = String((info && info.code) || "");
-    if (!code) return { toast: "No se pudo abrir la actriz." };
+    if (!code) return { toast: "No se pudo abrir la persona." };
     try {
       const data = await api(
         "/api/person?code=" + encodeURIComponent(code) + "&page=1&size=" + PAGE_SIZE
       );
       const person = trimPerson(data);
-      if (!person.code || !person.name) return { toast: "No se pudo abrir la actriz." };
+      if (!person.code || !person.name) return { toast: "No se pudo abrir la persona." };
       const works = data.works || {};
       const items = (works.items || []).map(trimItem).filter((it) => it.id && it.title);
       return {
@@ -1105,7 +1121,7 @@ export async function screenEvent(ev) {
           "/api/person?code=" + encodeURIComponent(prev.code || "") + "&page=1&size=" + PAGE_SIZE
         );
         const loaded = trimPerson(data);
-        if (!loaded.code || !loaded.name) return { toast: "No se pudo abrir la actriz." };
+        if (!loaded.code || !loaded.name) return { toast: "No se pudo abrir la persona." };
         const works = data.works || {};
         const items = (works.items || []).map(trimItem).filter((it) => it.id && it.title);
         return {
